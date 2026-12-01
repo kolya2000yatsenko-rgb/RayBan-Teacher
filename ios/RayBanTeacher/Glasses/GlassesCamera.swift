@@ -17,6 +17,8 @@ final class GlassesCamera {
   private(set) var deviceCount = 0
   private(set) var sessionState: DeviceSessionState = .idle
   private(set) var transferProgress: Double?
+  /// Диагностика: что SDK знает про каждые очки (связь, совместимость, надеты ли).
+  private(set) var diagnostics: [String] = []
   var lastError: String?
   /// Фото пришло, хотя приложение его не просило: значит, нажата кнопка камеры на очках.
   @ObservationIgnored var onUnrequestedPhoto: ((Data) -> Void)?
@@ -164,9 +166,25 @@ final class GlassesCamera {
   private func ensureSession() async throws -> DeviceSession {
     if let session, sessionState == .started { return session }
     if session == nil || sessionState == .stopped {
+      // Как в официальном примере Meta BirdSpotter: свойства устройства заполняются
+      // асинхронно, поэтому ждём до 10 с, пока очки станут «connected», выбираем
+      // надетые подключённые очки и открываем сессию именно с ними.
+      var chosen: DeviceIdentifier?
+      for _ in 0..<20 {
+        refreshDiagnostics()
+        chosen = bestDevice()
+        if let c = chosen, wearables.deviceForIdentifier(c)?.linkState == .connected { break }
+        try? await Task.sleep(for: .milliseconds(500))
+      }
+      guard let deviceId = chosen else {
+        throw TeacherError.glasses("Очки не найдены. Включи очки, раскрой дужки, надень и проверь, что в Meta AI они «подключены».\n" + diagnostics.joined(separator: "\n"))
+      }
+      if wearables.deviceForIdentifier(deviceId)?.linkState != .connected {
+        throw TeacherError.glasses("Очки видны, но не на связи с приложением. Открой Meta AI, дождись «Connected», затем попробуй снова.\n" + diagnostics.joined(separator: "\n"))
+      }
       let s: DeviceSession
       do {
-        s = try wearables.createSession(deviceSelector: AutoDeviceSelector(wearables: wearables))
+        s = try wearables.createSession(deviceSelector: SpecificDeviceSelector(device: deviceId))
       } catch {
         throw TeacherError.glasses(Self.describe(error))
       }
@@ -189,6 +207,29 @@ final class GlassesCamera {
     }
     guard let session else { throw TeacherError.glasses("Сессия с очками закрылась.") }
     return session
+  }
+
+  /// Обновляет строки диагностики по всем очкам, которые знает SDK.
+  func refreshDiagnostics() {
+    let ids = wearables.devices
+    deviceCount = ids.count
+    if ids.isEmpty { diagnostics = ["SDK не видит ни одних очков (список устройств пуст)."]; return }
+    diagnostics = ids.map { id in
+      guard let d = wearables.deviceForIdentifier(id) else { return "\(id): нет данных" }
+      return "\(d.nameOrId()): связь=\(String(describing: d.linkState)), совместимость=\(d.compatibility().displayString), надеты=\(String(describing: d.donState))"
+    }
+  }
+
+  /// Лучшие очки: подключённые и надетые → подключённые → совместимые → любые.
+  private func bestDevice() -> DeviceIdentifier? {
+    func rank(_ id: DeviceIdentifier) -> Int {
+      guard let d = wearables.deviceForIdentifier(id) else { return 9 }
+      if d.linkState == .connected && d.donState == .donned { return 0 }
+      if d.linkState == .connected { return 1 }
+      if d.compatibility() == .compatible { return 2 }
+      return 3
+    }
+    return wearables.devices.min { rank($0) < rank($1) }
   }
 
   private func preparePhoto(on session: DeviceSession) throws -> Photo {

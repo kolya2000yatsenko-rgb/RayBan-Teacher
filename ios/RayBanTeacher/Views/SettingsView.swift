@@ -18,6 +18,15 @@ struct SettingsView: View {
             .font(.caption).foregroundStyle(.secondary)
         }
 
+        Section("Диагностика очков") {
+          ForEach(model.glasses.diagnostics, id: \.self) { line in
+            Text(line).font(.caption.monospaced())
+          }
+          Button("Обновить диагностику") { model.glasses.refreshDiagnostics() }
+          Text("Нужно: связь=connected, совместимость=Compatible. Если иначе — пришли скриншот этого раздела.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+
         Section("Сервер") {
           TextField("https://rayban-teacher….workers.dev", text: $model.serverURL)
             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
