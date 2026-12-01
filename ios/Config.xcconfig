@@ -8,7 +8,7 @@ DEVELOPMENT_TEAM =
 
 // Адрес твоего сервера Cloudflare (без слеша в конце). Двойной слеш в xcconfig
 // начинает комментарий, поэтому пишется так: https:/$()/...
-TEACHER_SERVER_URL = https:/$()/rayban-teacher.YOUR-SUBDOMAIN.workers.dev
+TEACHER_SERVER_URL = https:/$()/rayban-teacher.olsoti-site.workers.dev
 
 // В Developer Mode Meta AI эти значения не проверяются — можно оставить как есть.
 // Для выпуска вне Developer Mode взять из Wearables Developer Center → Configuration.

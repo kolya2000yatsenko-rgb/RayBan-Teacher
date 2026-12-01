@@ -12,7 +12,7 @@
   // Хранилище учёта расходов и настроек лимитов.
   // id подставляется после `npx wrangler kv namespace create USAGE` (см. README).
   "kv_namespaces": [
-    { "binding": "USAGE", "id": "REPLACE_WITH_KV_ID" }
+    { "binding": "USAGE", "id": "97c04bad4c394015b8b540e0a5f62208" }
   ],
 
   "vars": {
