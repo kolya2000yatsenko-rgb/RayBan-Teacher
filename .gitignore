@@ -1,0 +1,22 @@
+# Секреты — никогда не коммитить
+.dev.vars
+.env
+*.env
+secrets*
+
+# Node / Wrangler
+node_modules/
+.wrangler/
+dist/
+
+# Xcode
+ios/build/
+ios/*.xcodeproj/xcuserdata/
+ios/*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+*.xcuserstate
+
+*.log
+
+# Локальные тестовые файлы
+server/test/out/

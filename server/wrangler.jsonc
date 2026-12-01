@@ -1,0 +1,32 @@
+{
+  // Cloudflare Worker: прокси к OpenAI. Постоянный ключ OpenAI живёт только здесь,
+  // как секрет (`npx wrangler secret put OPENAI_API_KEY`), а не в приложении и не в Git.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rayban-teacher",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  // Тестовый веб-клиент (камера телефона) раздаётся с того же адреса.
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+
+  // Хранилище учёта расходов и настроек лимитов.
+  // id подставляется после `npx wrangler kv namespace create USAGE` (см. README).
+  "kv_namespaces": [
+    { "binding": "USAGE", "id": "REPLACE_WITH_KV_ID" }
+  ],
+
+  "vars": {
+    // Модели (обоснование выбора — в README, раздел «Модели и цены»).
+    "VISION_MODEL": "gpt-6.1-terra",
+    "SEARCH_MODEL": "gpt-6.1-terra",
+    "VOICE_MODEL": "gpt-realtime-2.1-mini",
+    "TRANSLATE_MODEL": "gpt-realtime-translate",
+    "TRANSCRIBE_MODEL": "gpt-transcribe",
+    "VOICE_NAME": "marin",
+
+    // Лимиты по умолчанию (можно поменять в приложении, экран «Расходы»).
+    "DAILY_LIMIT_USD": "2",
+    "MONTHLY_LIMIT_USD": "20",
+    "MAX_SESSION_MINUTES": "10"
+  }
+}

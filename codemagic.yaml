@@ -1,0 +1,105 @@
+# Облачная сборка iOS без своего Mac (https://codemagic.io).
+#
+# Два сценария:
+#  1) ios-compile-check — БЕСПЛАТНО и без аккаунта Apple: только проверяет, что проект
+#     собирается (без подписи). Установить такую сборку на iPhone нельзя.
+#  2) ios-testflight — нужен платный Apple Developer Program ($99/год) и ключ
+#     App Store Connect API, добавленный в Codemagic (Teams → Integrations → App Store Connect).
+#     Собирает, подписывает и отправляет в TestFlight → ставишь на iPhone через приложение TestFlight.
+
+workflows:
+  ios-compile-check:
+    name: Проверка сборки (без подписи)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest            # нужен Xcode 26.4+ (требование Meta DAT 1.1)
+    scripts:
+      - name: Xcode version
+        script: xcodebuild -version
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: cd ios && xcodegen generate
+      - name: Resolve Swift packages (Meta DAT SDK)
+        script: cd ios && xcodebuild -resolvePackageDependencies -project RayBanTeacher.xcodeproj -scheme RayBanTeacher
+      - name: Build (unsigned)
+        script: |
+          cd ios
+          xcodebuild build \
+            -project RayBanTeacher.xcodeproj -scheme RayBanTeacher \
+            -sdk iphoneos -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            > build.log 2>&1 || (grep -E "error:|warning: .*deprecated" build.log | head -60; tail -40 build.log; exit 1)
+          grep -c "warning:" build.log || true
+          echo "СБОРКА ПРОШЛА"
+    artifacts:
+      - ios/build.log
+
+  ios-unsigned-ipa:
+    name: Неподписанный IPA (для Sideloadly / AltStore)
+    # ВНИМАНИЕ: такой IPA НЕ установится сам. Его должен подписать Sideloadly/AltStore твоим Apple ID.
+    # С бесплатным Apple ID Apple не выдаёт права Hotspot и Access WiFi Information (см. README),
+    # поэтому функции Meta SDK, работающие через Wi-Fi очков, могут не работать.
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: cd ios && xcodegen generate
+      - name: Archive (unsigned)
+        script: |
+          cd ios
+          xcodebuild archive \
+            -project RayBanTeacher.xcodeproj -scheme RayBanTeacher \
+            -sdk iphoneos -configuration Release \
+            -archivePath build/RayBanTeacher.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > archive.log 2>&1 || (grep -E "error:" archive.log | head -60; tail -40 archive.log; exit 1)
+      - name: Package IPA
+        script: |
+          cd ios/build
+          rm -rf Payload && mkdir Payload
+          cp -R RayBanTeacher.xcarchive/Products/Applications/RayBanTeacher.app Payload/
+          zip -qry RayBanTeacher-UNSIGNED.ipa Payload
+          ls -la RayBanTeacher-UNSIGNED.ipa
+    artifacts:
+      - ios/build/RayBanTeacher-UNSIGNED.ipa
+      - ios/archive.log
+
+  ios-testflight:
+    name: Сборка в TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: codemagic   # имя ключа API, которое ты задашь в Codemagic
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.yourname.raybanteacher   # то же, что APP_BUNDLE_ID в ios/Config.xcconfig
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: cd ios && xcodegen generate
+      - name: Use signing profiles
+        script: xcode-project use-profiles --project ios/RayBanTeacher.xcodeproj
+      - name: Set build number
+        script: |
+          cd ios
+          agvtool new-version -all $(($BUILD_NUMBER + 1))
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project ios/RayBanTeacher.xcodeproj \
+            --scheme RayBanTeacher
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

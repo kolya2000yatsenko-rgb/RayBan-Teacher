@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#101418">
+  <title>Учитель</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="test-banner" role="note">
+    ТЕСТОВЫЙ РЕЖИМ: снимок делает <b>камера телефона</b>, а не очки.
+    Очки здесь работают только как Bluetooth-наушники и микрофон.
+  </div>
+
+  <header>
+    <h1>Учитель</h1>
+    <div class="status-row">
+      <span id="net" class="pill">Сеть: …</span>
+      <span id="mic" class="pill off">Микрофон выключен</span>
+      <span id="send" class="pill hidden">📤 Отправка в OpenAI…</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="actions">
+      <label class="btn primary" for="photoTranslate">📷 Перевести текст</label>
+      <input id="photoTranslate" type="file" accept="image/*" capture="environment" hidden>
+      <label class="btn primary" for="photoExplain">🧑‍🏫 Объяснить</label>
+      <input id="photoExplain" type="file" accept="image/*" capture="environment" hidden>
+      <button id="btnAsk" class="btn">🎙️ Задать вопрос</button>
+      <button id="btnInterpret" class="btn">🌐 Перевод речи</button>
+      <button id="btnStop" class="btn danger">⏹ Стоп</button>
+    </section>
+
+    <section class="commands" aria-label="Команды">
+      <button data-cmd="repeat" class="chip">Повтори</button>
+      <button data-cmd="slower" class="chip">Медленнее</button>
+      <button data-cmd="shorter" class="chip">Короче</button>
+      <button data-cmd="simpler" class="chip">Объясни проще</button>
+    </section>
+
+    <section id="sessionBox" class="card hidden">
+      <div class="row"><b id="sessionTitle">Сессия</b><span id="sessionTimer" class="muted"></span></div>
+      <label id="voiceOutRow" class="toggle hidden"><input type="checkbox" id="voiceOut" checked> Озвучивать перевод в очках (во время озвучки микрофон приглушается, чтобы не было эха)</label>
+    </section>
+
+    <section id="message" class="card hidden"></section>
+
+    <section id="result" class="card hidden">
+      <img id="preview" alt="Снимок" class="preview">
+      <div id="resultBody"></div>
+    </section>
+
+    <section id="transcript" class="card hidden"></section>
+
+    <details class="card" id="usageBox">
+      <summary>💶 Расходы и лимиты</summary>
+      <div id="usage" class="muted">Загрузка…</div>
+      <div class="grid">
+        <label>Лимит в день, $ <input id="limDay" type="number" min="0" step="0.5"></label>
+        <label>Лимит в месяц, $ <input id="limMonth" type="number" min="0" step="1"></label>
+        <label>Макс. длина сессии, мин <input id="limSession" type="number" min="1" max="60" step="1"></label>
+      </div>
+      <button id="saveLimits" class="btn small">Сохранить лимиты</button>
+    </details>
+
+    <details class="card" id="settingsBox">
+      <summary>⚙️ Настройки</summary>
+      <label>Код доступа к серверу (APP_TOKEN)
+        <input id="appToken" type="password" autocomplete="off" placeholder="твой пароль для сервера, НЕ ключ OpenAI">
+      </label>
+      <p class="muted">APP_TOKEN — пароль, который ты сам придумал для сервера. Ключ OpenAI (sk-…) сюда не вводится: он хранится только на сервере.</p>
+      <button id="saveToken" class="btn small">Сохранить</button>
+      <p class="muted">Код хранится только в этом браузере. Ключ OpenAI в телефон не попадает — он лежит на сервере.</p>
+      <p class="muted">Фото и звук не сохраняются: фото уходит в OpenAI один раз и сразу забывается.</p>
+    </details>
+  </main>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+// Настройки сборки. Секретов здесь нет: ключ OpenAI живёт только на сервере.
+
+// Уникальный идентификатор приложения. Поменяй "yourname" на что-то своё (латиницей).
+APP_BUNDLE_ID = com.yourname.raybanteacher
+
+// Apple Team ID (10 символов): developer.apple.com → Membership. Нужен для подписи.
+DEVELOPMENT_TEAM =
+
+// Адрес твоего сервера Cloudflare (без слеша в конце). Двойной слеш в xcconfig
+// начинает комментарий, поэтому пишется так: https:/$()/...
+TEACHER_SERVER_URL = https:/$()/rayban-teacher.YOUR-SUBDOMAIN.workers.dev
+
+// В Developer Mode Meta AI эти значения не проверяются — можно оставить как есть.
+// Для выпуска вне Developer Mode взять из Wearables Developer Center → Configuration.
+META_APP_ID = 0
+CLIENT_TOKEN = 0
