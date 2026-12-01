@@ -12,8 +12,15 @@ import {
   WEB_SEARCH_PER_CALL, realtimeCost, textCost, translateReservation, voiceReservation, type RealtimeUsage,
 } from "./pricing.ts";
 import { LimitError, UsageStore } from "./usage.ts";
+import { geminiSpeech, geminiText, geminiVisionJson, humanGeminiError } from "./gemini.ts";
 
 export interface Env {
+  /** "gemini" (бесплатный уровень Google) или "openai". */
+  AI_PROVIDER?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_VISION_MODELS?: string;
+  GEMINI_TTS_MODELS?: string;
+  GEMINI_VOICE?: string;
   OPENAI_API_KEY: string;
   APP_TOKEN: string;
   USAGE: KVNamespace;
@@ -41,14 +48,17 @@ export default {
         // Не раскрывает секреты: только «настроено / не настроено».
         return json({
           ok: true,
+          provider: provider(env),
           openaiKeyConfigured: Boolean(env.OPENAI_API_KEY?.startsWith("sk-")),
+          geminiKeyConfigured: Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY.length > 20),
           appTokenConfigured: Boolean(env.APP_TOKEN && env.APP_TOKEN.length >= 12),
           models: { vision: env.VISION_MODEL, voice: env.VOICE_MODEL, translate: env.TRANSLATE_MODEL },
         });
       }
 
       requireAuth(req, env);
-      if (!env.OPENAI_API_KEY) return fail(500, "На сервере не задан ключ OpenAI (OPENAI_API_KEY).");
+      if (provider(env) === "openai" && !env.OPENAI_API_KEY) return fail(500, "На сервере не задан ключ OpenAI (OPENAI_API_KEY).");
+      if (provider(env) === "gemini" && !env.GEMINI_API_KEY) return fail(500, "На сервере не задан ключ Gemini (GEMINI_API_KEY).");
       const usage = new UsageStore(env.USAGE, {
         dailyUsd: Number(env.DAILY_LIMIT_USD),
         monthlyUsd: Number(env.MONTHLY_LIMIT_USD),
@@ -64,6 +74,9 @@ export default {
 
         case "POST /api/vision":
           return await handleVision(req, env, usage);
+
+        case "POST /api/tts":
+          return await handleTts(req, env, usage);
 
         case "POST /api/search":
           return await handleSearch(req, env, usage);
@@ -81,7 +94,10 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return fail(e.status, e.message);
       if (e instanceof LimitError) return fail(402, e.message, "limit");
-      if (e instanceof OpenAIError) return fail(e.status === 401 ? 502 : e.status, humanOpenAIError(e), e.code);
+      if (e instanceof OpenAIError) {
+        const msg = provider(env) === "gemini" ? humanGeminiError(e) : humanOpenAIError(e);
+        return fail(e.status === 401 || e.status === 400 ? 502 : e.status, msg, e.code);
+      }
       console.error("unexpected", e);
       return fail(500, "Внутренняя ошибка сервера. Попробуй ещё раз.");
     }
@@ -104,6 +120,16 @@ async function handleVision(req: Request, env: Env, usage: UsageStore): Promise<
     : `Explain this task/topic to me in simple Russian.${body.question ? ` My question: ${body.question.slice(0, 500)}` : ""}`;
 
   const started = Date.now();
+  if (provider(env) === "gemini") {
+    const g = await geminiVisionJson<Record<string, unknown>>(
+      env.GEMINI_API_KEY!, geminiModels(env.GEMINI_VISION_MODELS, "gemini-3.5-flash-lite,gemini-3.1-flash-lite"),
+      mode === "translate" ? TRANSLATE_SYSTEM : EXPLAIN_SYSTEM,
+      mode === "translate" ? TRANSLATE_SCHEMA : EXPLAIN_SCHEMA,
+      image, userText,
+    );
+    await usage.addSpent(0); // бесплатный уровень: считаем только число запросов
+    return json({ mode, result: g.data, costUsd: 0, latencyMs: Date.now() - started, model: g.model });
+  }
   const r = await visionJson<Record<string, unknown>>(
     env.OPENAI_API_KEY, env.VISION_MODEL,
     mode === "translate" ? TRANSLATE_SYSTEM : EXPLAIN_SYSTEM,
@@ -117,12 +143,44 @@ async function handleVision(req: Request, env: Env, usage: UsageStore): Promise<
   return json({ mode, result: r.data, costUsd: cost, latencyMs: Date.now() - started, model: r.model });
 }
 
+// ---------- Озвучка (Gemini TTS): готовый звук PCM16 24 кГц для iOS ----------
+
+const STYLE_PROMPTS: Record<string, string> = {
+  shorter: "Перескажи этот текст по-русски очень коротко, 1–2 предложения. Ничего не выдумывай. Только текст пересказа.",
+  simpler: "Объясни этот текст по-русски ещё проще, как младшему школьнику, с бытовым примером, не больше 5 предложений. Ничего не выдумывай. Только текст объяснения.",
+};
+
+async function handleTts(req: Request, env: Env, usage: UsageStore): Promise<Response> {
+  if (provider(env) !== "gemini") throw new HttpError(501, "Озвучка через /api/tts есть только для Gemini; с OpenAI голос идёт через Realtime.");
+  const body = await req.json<{ text?: string; style?: string }>();
+  let text = (body.text ?? "").trim().slice(0, 4000);
+  if (!text) throw new HttpError(400, "Нет текста для озвучки.");
+  await usage.ensureBudget(0);
+  const started = Date.now();
+  const style = body.style ?? "verbatim";
+  if (STYLE_PROMPTS[style]) {
+    text = await geminiText(env.GEMINI_API_KEY!, geminiModels(env.GEMINI_VISION_MODELS, "gemini-3.5-flash-lite,gemini-3.1-flash-lite"), STYLE_PROMPTS[style], text);
+  }
+  const r = await geminiSpeech(
+    env.GEMINI_API_KEY!, geminiModels(env.GEMINI_TTS_MODELS, "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts"),
+    env.GEMINI_VOICE ?? "Kore", text, style === "slower",
+  );
+  await usage.addSpent(0);
+  let bin = "";
+  for (let i = 0; i < r.pcm.length; i += 0x8000) bin += String.fromCharCode(...r.pcm.subarray(i, i + 0x8000));
+  return json({ text, pcm16: btoa(bin), sampleRate: 24000, model: r.model, latencyMs: Date.now() - started, costUsd: 0 });
+}
+
 // ---------- «Ищи» ----------
 
 async function handleSearch(req: Request, env: Env, usage: UsageStore): Promise<Response> {
   const body = await req.json<{ query?: string }>();
   const query = (body.query ?? "").trim().slice(0, 500);
   if (!query) throw new HttpError(400, "Пустой поисковый запрос.");
+  if (provider(env) === "gemini") {
+    // Проверено 2026-12-01: на бесплатном уровне Gemini квота поиска Google = 0 (ответ 429).
+    throw new HttpError(503, "«Ищи» недоступен на бесплатном уровне Gemini: Google не даёт бесплатных поисковых запросов. Нужен платный уровень Gemini или OpenAI.");
+  }
   await usage.ensureBudget(0.05);
   const started = Date.now();
   const r = await webSearch(env.OPENAI_API_KEY, env.SEARCH_MODEL ?? env.VISION_MODEL, SEARCH_SYSTEM, query);
@@ -137,6 +195,7 @@ async function handleSearch(req: Request, env: Env, usage: UsageStore): Promise<
 // ---------- Голос: «прочитать вслух» и «Задать вопрос» ----------
 
 async function handleRealtimeToken(req: Request, env: Env, usage: UsageStore): Promise<Response> {
+  if (provider(env) === "gemini") throw new HttpError(501, "Голосовой «Чат» с Gemini ещё не подключён. Сейчас работают «Перевести текст» и «Объяснить».");
   const body = await req.json<{ purpose?: string; transport?: string; context?: string; visionTools?: boolean }>();
   const purpose = body.purpose === "dialog" ? "dialog" : "speak";
   const limits = await usage.limits();
@@ -184,6 +243,7 @@ async function handleRealtimeToken(req: Request, env: Env, usage: UsageStore): P
 // ---------- «Перевод речи» ----------
 
 async function handleTranslateToken(env: Env, usage: UsageStore): Promise<Response> {
+  if (provider(env) === "gemini") throw new HttpError(501, "«Перевод речи» с Gemini ещё не подключён.");
   const limits = await usage.limits();
   const reserve = translateReservation(limits.maxSessionMinutes);
   await usage.ensureBudget(reserve);
@@ -220,6 +280,9 @@ async function handleUsageReport(req: Request, env: Env, usage: UsageStore): Pro
 }
 
 // ---------- Утилиты ----------
+
+function provider(env: Env): "gemini" | "openai" { return env.AI_PROVIDER === "openai" ? "openai" : "gemini"; }
+function geminiModels(v: string | undefined, d: string): string[] { return (v ?? d).split(",").map((x) => x.trim()).filter(Boolean); }
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 

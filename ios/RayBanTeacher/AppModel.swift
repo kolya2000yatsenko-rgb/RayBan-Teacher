@@ -44,6 +44,8 @@ final class AppModel {
   @ObservationIgnored private var lastSpokenAudio = Data()
   @ObservationIgnored private var lastContext = ""
   @ObservationIgnored private var speakerIdleTask: Task<Void, Never>?
+  /// true, если сервер работает на OpenAI и озвучка идёт через Realtime.
+  @ObservationIgnored private var useRealtimeSpeech = false
 
   init() {
     let d = UserDefaults.standard
@@ -160,6 +162,29 @@ final class AppModel {
     guard !text.isEmpty else { return }
     try audio.configure(dialog == nil && interpret == nil ? .speakOnly : .conversation)
     route = audio.routeDescription
+    // 1) Готовый звук с сервера (Gemini TTS). 2) Если сервер на OpenAI — голос через Realtime.
+    if !useRealtimeSpeech {
+      do {
+        let styleName: String
+        switch style {
+        case .verbatim: styleName = "verbatim"
+        case .slower: styleName = "slower"
+        case .shorter: styleName = "shorter"
+        case .simpler: styleName = "simpler"
+        }
+        busy = "Готовлю голос…"
+        sendingToOpenAI = "Текст отправляется в Gemini для озвучки"
+        defer { busy = nil; sendingToOpenAI = nil }
+        let r = try await requireAPI().speech(text, style: styleName)
+        audio.stopPlayback()
+        audio.play(pcm16: r.pcm)
+        if style == .verbatim || style == .slower { lastSpokenText = text } else { lastSpokenText = r.text }
+        lastSpokenAudio = r.pcm
+        return
+      } catch TeacherError.notSupported {
+        useRealtimeSpeech = true
+      }
+    }
     let s = try await speakerSession()
     let instructions: String? = {
       switch style {

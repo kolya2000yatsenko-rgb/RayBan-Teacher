@@ -7,11 +7,13 @@ enum TeacherError: LocalizedError {
   case glasses(String)
   case audio(String)
   case config(String)
+  /// Сервер не поддерживает функцию с текущим провайдером ИИ (HTTP 501).
+  case notSupported(String)
 
   var errorDescription: String? {
     switch self {
     case .offline: return "Нет интернета. Подключись к Wi-Fi или мобильным данным."
-    case .server(let m), .glasses(let m), .audio(let m), .config(let m): return m
+    case .server(let m), .glasses(let m), .audio(let m), .config(let m), .notSupported(let m): return m
     }
   }
 }
@@ -52,6 +54,13 @@ struct SearchResponse: Decodable {
   let model: String
 }
 
+struct SpeechResponse: Decodable {
+  let text: String
+  let pcm16: String      // base64, PCM16 моно 24 кГц
+  let model: String
+  let latencyMs: Int
+}
+
 struct SessionToken: Decodable {
   let clientSecret: String
   let model: String
@@ -80,6 +89,13 @@ struct ServerAPI {
   /// «Ищи»: сервер обязательно выполняет поиск в интернете; без источников возвращает ошибку.
   func search(_ query: String) async throws -> SearchResponse {
     try await send("/api/search", body: ["query": query], timeout: 90)
+  }
+
+  /// Готовая русская речь с сервера (Gemini TTS). style: verbatim | slower | shorter | simpler.
+  func speech(_ text: String, style: String) async throws -> (text: String, pcm: Data) {
+    let r: SpeechResponse = try await send("/api/tts", body: ["text": text, "style": style], timeout: 90)
+    guard let pcm = Data(base64Encoded: r.pcm16) else { throw TeacherError.server("Сервер прислал повреждённый звук.") }
+    return (r.text, pcm)
   }
 
   func voiceToken(purpose: String, context: String?, visionTools: Bool = false) async throws -> SessionToken {
@@ -145,6 +161,7 @@ struct ServerAPI {
     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
       let msg = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error.message
+      if status == 501 { throw TeacherError.notSupported(msg ?? "Функция пока не поддерживается.") }
       throw TeacherError.server(msg ?? "Ошибка сервера (\(status)).")
     }
     return data
