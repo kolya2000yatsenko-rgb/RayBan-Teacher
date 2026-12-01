@@ -290,7 +290,9 @@ function requireAuth(req: Request, env: Env) {
   if (!env.APP_TOKEN || env.APP_TOKEN.length < 12) throw new HttpError(500, "На сервере не задан APP_TOKEN (минимум 12 символов).");
   const got = (req.headers.get("X-App-Token") ?? "").trim();
   if (!got) throw new HttpError(401, "Код доступа не введён. Открой «Настройки» и введи APP_TOKEN — пароль, который ты задал на сервере.");
-  if (timingSafeEqual(got, env.APP_TOKEN.trim())) return;
+  // Без учёта пробелов и регистра: iPhone может сам поставить заглавную букву или пробел.
+  const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+  if (timingSafeEqual(norm(got), norm(env.APP_TOKEN))) return;
   // Частая путаница: в поле кода вставлен ключ OpenAI. Сам ключ не показываем и не логируем.
   if (/^sk-/.test(got)) {
     throw new HttpError(401, "В поле «Код доступа» вставлен ключ OpenAI (начинается с sk-). Сюда нужен APP_TOKEN — твой пароль для сервера. Ключ OpenAI вводится только на сервере. Удали ключ из этого поля.");
