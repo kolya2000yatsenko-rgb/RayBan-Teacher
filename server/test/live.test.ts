@@ -25,7 +25,7 @@ const vars = Object.fromEntries(
   readFileSync(join(here, "..", ".dev.vars"), "utf8").split(/\r?\n/).filter((l) => l.includes("="))
     .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]),
 );
-const TOKEN = vars.APP_TOKEN;
+const TOKEN = process.env.APP_TOKEN ?? vars.APP_TOKEN;
 const outDir = join(here, "out");
 mkdirSync(outDir, { recursive: true });
 

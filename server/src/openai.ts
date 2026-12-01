@@ -32,7 +32,7 @@ async function call(apiKey: string, path: string, body: unknown, timeoutMs = 60_
 /** Понятное сообщение по-русски для ошибки OpenAI. */
 export function humanOpenAIError(e: OpenAIError): string {
   if (e.status === 401) return "Ключ OpenAI на сервере недействителен. Обнови его: npx wrangler secret put OPENAI_API_KEY";
-  if (e.code === "insufficient_quota") return "На балансе OpenAI закончились деньги. Пополни баланс на platform.openai.com → Billing.";
+  if (e.code === "insufficient_quota" || e.code === "credit_balance_exhausted" || /no credits|quota/i.test(e.message)) return "На балансе OpenAI закончились деньги. Пополни баланс на platform.openai.com → Billing.";
   if (e.status === 429) return "OpenAI просит подождать (слишком много запросов). Попробуй через минуту.";
   if (e.status === 400 && /image/i.test(e.message)) return "OpenAI не смог обработать фото. Попробуй переснять.";
   if (e.code === "timeout") return "OpenAI долго не отвечает. Проверь интернет и попробуй ещё раз.";
